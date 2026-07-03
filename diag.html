@@ -1,0 +1,1435 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+<meta http-equiv="content-type" content="text/html; charset=UTF-8">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Testeur de clavier &amp; Diagnostics</title>
+    <style>
+        /* ===== Variables CSS globales (palette de couleurs, polices, ombres, rayons) ===== */
+        :root {
+            --bg-deep: #06080f;              /* fond le plus sombre (arrière-plan général) */
+            --bg-surface: #0d1117;           /* fond des surfaces intermédiaires */
+            --bg-card: #111720;              /* fond des cartes / pastilles */
+            --bg-key: #161c26;               /* fond des touches du clavier */
+            --border: #1c2333;               /* couleur de bordure standard */
+            --border-light: #252d3a;         /* couleur de bordure plus claire */
+            --text-primary: #e6edf3;         /* couleur de texte principale */
+            --text-secondary: #8b949e;       /* couleur de texte secondaire */
+            --text-muted: #5c6670;           /* couleur de texte atténuée */
+            --accent: #00c6ff;               /* couleur d'accent (bleu cyan) */
+            --accent-glow: #00e5ff;          /* variante lumineuse de l'accent, pour les halos */
+            --accent-dim: #007a99;           /* variante assombrie de l'accent */
+            --cyan-light: #7ee8ff;           /* cyan clair, utilisé pour le texte "testé" */
+            --green: #26c98d;                /* vert (succès / micro) */
+            --green-glow: #2eeea0;           /* variante lumineuse du vert */
+            --red: #f85149;                  /* rouge (erreur / alerte) */
+            --red-glow: #ff6b63;             /* variante lumineuse du rouge */
+            --amber: #d2991d;                /* ambre (avertissement, ex: batterie faible) */
+            --radius-sm: 6px;                /* rayon d'arrondi petit */
+            --radius: 10px;                  /* rayon d'arrondi standard */
+            --radius-lg: 16px;               /* rayon d'arrondi large */
+            --font-mono: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', 'Consolas', monospace; /* police à chasse fixe (chiffres/valeurs) */
+            --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; /* police générale de l'interface */
+            --transition-fast: 0.12s cubic-bezier(0.4, 0, 0.2, 1); /* transition rapide (clics, survols) */
+            --transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);      /* transition standard */
+            --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);   /* petite ombre portée */
+            --shadow: 0 4px 16px rgba(0, 0, 0, 0.55);    /* ombre portée standard */
+            --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.7); /* grande ombre portée */
+            --shadow-glow: 0 0 18px rgba(0, 198, 255, 0.25);       /* halo lumineux bleu (survol) */
+            --shadow-glow-green: 0 0 18px rgba(38, 201, 141, 0.3); /* halo lumineux vert */
+        }
+
+        /* Reset global : on annule les marges/paddings par défaut et on force le box-sizing pour un dimensionnement prévisible */
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* La page occupe tout l'écran, sans défilement, avec un dégradé de fond décoratif ;
+           le texte n'est pas sélectionnable (interface tactile de type kiosque) */
+        html,
+        body {
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;   /* hauteur "dynamique" pour mieux gérer les barres mobiles */
+            overflow: hidden;
+            background: var(--bg-deep);
+            background-image:
+                radial-gradient(ellipse at 50% 20%, rgba(0, 198, 255, 0.04) 0%, transparent 70%),
+                radial-gradient(ellipse at 80% 70%, rgba(38, 201, 141, 0.03) 0%, transparent 60%),
+                radial-gradient(ellipse at 20% 60%, rgba(0, 198, 255, 0.02) 0%, transparent 55%);
+            font-family: var(--font-sans);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;             /* empêche la sélection de texte au doigt/à la souris */
+            -webkit-user-select: none;
+            color: var(--text-primary);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Style de base commun à tous les boutons : pas de bordure native, curseur "main" */
+        button {
+            font-family: inherit;
+            margin: 0;
+            border: none;
+            outline: none;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent; /* enlève le flash de surbrillance au toucher sur mobile */
+        }
+
+        /* Conteneur principal : occupe tout l'écran, empilé verticalement (header / résumé / clavier / modèle) */
+        .container {
+            text-align: center;
+            background: var(--bg-surface);
+            padding: 8px 12px 6px;
+            border-radius: 0;
+            box-shadow: none;
+            width: 100%;
+            height: 100%;
+            max-width: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            gap: 5px;
+            position: relative;
+            overflow: hidden;
+        }
+        /* Effet de vignette décoratif superposé au conteneur (dégradé subtil en haut et en bas) */
+        .container::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 0;
+            background: linear-gradient(180deg, rgba(255,255,255,0.015) 0%, transparent 30%, transparent 70%, rgba(0,0,0,0.2) 100%);
+            pointer-events: none;
+            z-index: 0;
+        }
+        /* Tous les enfants directs du conteneur passent au-dessus de la vignette décorative */
+        .container>* { position: relative; z-index: 1; }
+
+        /* En-tête : disposition en 3 colonnes (statut à gauche, bouton capture au centre, zone droite vide) */
+        .header {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            align-items: center;
+            width: 100%;
+            flex-shrink: 0;
+            gap: 10px;
+        }
+        /* Pastille d'indicateurs (date / heure / batterie) en haut à gauche */
+        .status-indicator {
+            grid-column: 1;
+            justify-self: start;
+            display: flex;
+            gap: 12px;
+            font-size: 20px;
+            font-weight: 600;
+            background: var(--bg-card);
+            height: 54px;
+            padding: 0 24px;
+            border-radius: 27px;
+            border: 1px solid var(--border);
+            align-items: center;
+            letter-spacing: 0.01em;
+            box-shadow: var(--shadow-sm);
+        }
+        .status-indicator span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+        /* Pastille colorée (point) indiquant l'état batterie/alimentation */
+        .status-indicator .dot {
+            width: 12px; height: 12px; border-radius: 50%; display: inline-block;
+            transition: all var(--transition-fast);
+        }
+        .status-indicator .dot.ac { background: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }    /* branché secteur */
+        .status-indicator .dot.bat { background: var(--text-muted); box-shadow: none; }                       /* sur batterie, niveau normal */
+        .status-indicator .dot.amber { background: var(--amber); box-shadow: 0 0 8px var(--amber); }          /* batterie faible */
+
+        .top-center-group { grid-column: 2; justify-self: center; display: flex; gap: 6px; align-items: center; }
+        .btn-group { grid-column: 3; justify-self: end; display: flex; gap: 6px; align-items: center; }
+
+        /* Bouton "Enregistrer" (capture d'écran / preuve) en haut de l'écran */
+        .screenshot-btn {
+            background: linear-gradient(135deg, #1a2332 0%, #101720 100%);
+            color: var(--text-primary);
+            border: 1px solid var(--border-light);
+            padding: 0 32px;
+            height: 54px;
+            font-size: 18px;
+            font-weight: 600;
+            border-radius: 27px;
+            cursor: pointer;
+            box-shadow: var(--shadow-sm);
+            transition: all var(--transition), transform var(--transition-fast);
+            display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+            position: relative; overflow: hidden;
+        }
+        /* Halo lumineux au survol, révélé via opacity */
+        .screenshot-btn::after {
+            content: ''; position: absolute; inset: 0; border-radius: 27px;
+            background: linear-gradient(135deg, rgba(0,198,255,0.08) 0%, transparent 60%);
+            opacity: 0; transition: opacity var(--transition);
+        }
+        .screenshot-btn:hover { border-color: var(--accent-dim); box-shadow: var(--shadow), var(--shadow-glow); transform: translateY(-1px); }
+        .screenshot-btn:hover::after { opacity: 1; }
+        .screenshot-btn:active { transform: translateY(1px); box-shadow: var(--shadow-sm); }
+        .screenshot-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none !important; border-color: var(--border-light) !important; box-shadow: none !important; filter: grayscale(30%); }
+
+        /* Style du bouton d'agrandissement */
+        /* Bouton "Grand Clavier" placé à gauche du clavier */
+        .fullscreen-toggle-btn {
+            width: auto !important; height: 54px !important; padding: 0 24px !important;
+            font-size: 15px !important; font-weight: 600 !important; cursor: pointer !important;
+            border-radius: var(--radius) !important; background: var(--bg-card) !important;
+            border: 1px solid var(--border-light) !important; color: var(--text-primary) !important;
+            transition: all var(--transition), transform var(--transition-fast) !important;
+            box-shadow: var(--shadow-sm);
+            font-family: var(--font-sans) !important;
+            display: inline-flex; align-items: center; justify-content: center;
+            flex-shrink: 0 !important;
+            white-space: nowrap;
+        }
+        .fullscreen-toggle-btn:hover { border-color: var(--accent-dim) !important; box-shadow: var(--shadow), var(--shadow-glow); transform: translateY(-1px); }
+        .fullscreen-toggle-btn:active { transform: translateY(1px) !important; box-shadow: var(--shadow-sm) !important; }
+        /* Style "actif" du bouton quand le mode grand clavier est engagé (fond bleu foncé lumineux) */
+        .fullscreen-toggle-btn.active-mode {
+            background: linear-gradient(180deg, #0d3b4a 0%, #0a2d3a 100%) !important;
+            color: var(--cyan-light) !important;
+            border-color: #0d5e70 !important;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 2px 6px rgba(0,0,0,0.4), 0 0 10px rgba(0,198,255,0.3) !important;
+        }
+
+        /* Ligne structurelle regroupant le bouton de gauche et le clavier */
+        .keyboard-container-row {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            width: 100%;
+            height: auto;
+            max-height: 36vh;
+            flex: 1 1 auto;
+            min-height: 0;
+        }
+
+        /* Comportement lors du mode Grand Clavier : on masque tout sauf le clavier lui-même */
+        body.fullscreen-kbd .header,
+        body.fullscreen-kbd .diag-summary,
+        body.fullscreen-kbd .middle-tests-group,
+        body.fullscreen-kbd .model-display,
+        body.fullscreen-kbd .spacer {
+            display: none !important;
+        }
+        /* En mode Grand Clavier, la ligne et le conteneur du clavier occupent presque tout l'écran */
+        body.fullscreen-kbd .keyboard-container-row {
+            max-height: 96vh !important;
+            height: 96vh !important;
+        }
+        body.fullscreen-kbd .keyboard-wrapper {
+            max-height: 96vh !important;
+            height: 96vh !important;
+        }
+        
+        /* Cache l'ancien bouton Grand Clavier en plein écran pour utiliser le bouton de retour dédié */
+        body.fullscreen-kbd #kbdFullscreenBtn {
+            display: none !important;
+        }
+
+        /* Nouveau bouton de retour dédié en mode Grand Clavier */
+        /* Bouton rouge "Quitter le Grand Clavier", fixe en haut à gauche, masqué par défaut */
+        .exit-fullscreen-btn {
+            display: none;
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 999999;
+            height: 54px;
+            padding: 0 24px;
+            font-size: 15px;
+            font-weight: 700;
+            border-radius: var(--radius);
+            background: linear-gradient(180deg, #c92a2a 0%, #a61c1c 100%) !important;
+            border: 1px solid #e03131 !important;
+            color: #ffffff !important;
+            box-shadow: 0 0 15px rgba(248, 81, 73, 0.4), var(--shadow-sm);
+            transition: all var(--transition), transform var(--transition-fast) !important;
+            font-family: var(--font-sans) !important;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }
+        .exit-fullscreen-btn:hover {
+            border-color: #ff6b63 !important;
+            box-shadow: var(--shadow), 0 0 20px rgba(248, 81, 73, 0.7);
+            transform: translateY(-1px);
+        }
+        .exit-fullscreen-btn:active {
+            transform: translateY(1px) !important;
+            box-shadow: var(--shadow-sm) !important;
+        }
+        /* On ne rend ce bouton visible que lorsque le mode Grand Clavier est actif */
+        body.fullscreen-kbd .exit-fullscreen-btn {
+            display: inline-flex;
+        }
+
+        /* Boutons ronds des tests Caméra / Écran / Son (même gabarit que les touches du clavier) */
+        .camera-btn, .screen-btn, .audio-btn {
+            width: auto !important; height: 54px !important; padding: 0 28px !important;
+            font-size: 16px !important; font-weight: 600 !important; cursor: pointer !important;
+            border-radius: 27px !important; background: var(--bg-card) !important;
+            border: 1px solid var(--border-light) !important; color: var(--text-primary) !important;
+            transition: all var(--transition), transform var(--transition-fast) !important;
+            box-shadow: var(--shadow-sm);
+            font-family: var(--font-sans) !important;
+        }
+        .camera-btn:hover, .screen-btn:hover, .audio-btn:hover { border-color: var(--accent-dim) !important; box-shadow: var(--shadow), var(--shadow-glow); transform: translateY(-1px); }
+        .camera-btn:active, .screen-btn:active, .audio-btn:active { transform: translateY(1px) !important; box-shadow: var(--shadow-sm) !important; }
+        /* Style "testé" appliqué une fois le test lancé au moins une fois (retour visuel de validation) */
+        .camera-btn.tested, .screen-btn.tested, .audio-btn.tested {
+            background: linear-gradient(180deg, #0d3b4a 0%, #0a2d3a 100%) !important;
+            color: var(--cyan-light) !important;
+            border-color: #0d5e70 !important;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 2px 6px rgba(0,0,0,0.4), 0 0 10px rgba(0,198,255,0.3) !important;
+        }
+
+        /* Grille de résumé du diagnostic (n° série, batterie, RAM, wifi, disques, connexions) : 3 colonnes x 2 lignes */
+        .diag-summary {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: auto auto;
+            gap: 8px;
+            background: var(--bg-card);
+            padding: 12px 16px;
+            border-radius: var(--radius-lg);
+            border: 1px solid var(--border);
+            width: 100%;
+            flex: 0 0 auto;
+            min-height: 0;
+            box-shadow: var(--shadow-sm);
+        }
+        /* Une case individuelle de la grille de résumé */
+        .diag-box {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            padding: 12px 16px;
+            border-radius: var(--radius);
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: center;
+            text-align: center;
+            box-shadow: var(--shadow-sm);
+            overflow: hidden;
+            transition: border-color var(--transition), box-shadow var(--transition);
+            height: 100%;
+        }
+        /* Titre de la case (ex: "N° Série", "Batterie"...) */
+        .diag-box strong {
+            display: block;
+            color: var(--accent);
+            font-size: 14px;
+            text-transform: uppercase;
+            margin-bottom: 8px;
+            letter-spacing: 2px;
+            font-weight: 700;
+        }
+        /* Valeur affichée dans la case, taille de police adaptable via clamp() */
+        .diag-box > span {
+            margin: 0;
+            white-space: pre-line;
+            font-weight: 700;
+            color: #ffffff;
+            font-size: clamp(24px, 4vw, 44px);
+            line-height: 1.1;
+            word-break: break-word;
+            text-shadow: 0 2px 10px rgba(0,0,0,0.6);
+            font-family: var(--font-mono);
+            letter-spacing: 0.02em;
+        }
+        
+        /* La liste Wifi peut être plus longue : police légèrement réduite */
+        #lbl-wifi {
+            // max-height: 50px;
+            // overflow: hidden;
+            font-size: clamp(20px, 3.5vw, 36px);
+        }
+
+        /* Conteneur générique utilisé pour les listes dynamiques (disques, USB) avec défilement vertical léger */
+        .dynamic-container {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            overflow-y: auto;
+            padding: 2px 0;
+            margin: 0;
+            flex-shrink: 0;
+        }
+        /* Personnalisation fine de la barre de défilement (Webkit / Firefox) */
+        .dynamic-container::-webkit-scrollbar { width: 3px; }
+        .dynamic-container::-webkit-scrollbar-track { background: transparent; }
+        .dynamic-container::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: 10px; }
+        .dynamic-container { scrollbar-width: thin; scrollbar-color: var(--border-light) transparent; }
+
+        /* Style d'une ligne de la liste des ports USB détectés */
+        .usb-item {
+            font-size: clamp(16px, 2vw, 24px) !important;
+            margin: 0; padding: 4px 10px;
+            display: flex; align-items: center; justify-content: center; gap: 6px;
+            width: 100%; line-height: 1.2; flex-shrink: 0;
+            background: rgba(0,198,255,0.04); border-radius: 20px;
+            transition: background var(--transition-fast);
+        }
+
+        .usb-item span { font-size: inherit !important; line-height: inherit !important; }
+
+        /* Bouton "Effacer" associé à chaque disque secondaire détecté */
+        .wipe-btn {
+            width: auto !important; height: 36px !important; padding: 0 18px !important;
+            font-size: 14px !important; font-weight: 600 !important; cursor: pointer !important;
+            border-radius: 18px !important; background: var(--bg-card) !important;
+            border: 1px solid var(--border-light) !important; color: var(--text-primary) !important;
+            transition: all var(--transition), transform var(--transition-fast) !important;
+            box-shadow: var(--shadow-sm);
+            display: inline-flex !important; align-items: center; justify-content: center;
+            margin: 0 !important; letter-spacing: 0.03em;
+        }
+        .wipe-btn:hover { border-color: var(--accent-dim) !important; box-shadow: var(--shadow), var(--shadow-glow); transform: translateY(-1px); }
+        .wipe-btn:active { transform: translateY(1px) !important; box-shadow: var(--shadow-sm) !important; }
+        .wipe-btn:disabled { opacity: 0.5 !important; cursor: not-allowed !important; transform: none !important; }
+        
+        /* Style "effacé" appliqué une fois l'effacement du disque terminé avec succès */
+        .wipe-btn.tested {
+            background: linear-gradient(180deg, #0d3b4a 0%, #0a2d3a 100%) !important;
+            color: var(--cyan-light) !important;
+            border-color: #0d5e70 !important;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 2px 6px rgba(0,0,0,0.4), 0 0 10px rgba(0,198,255,0.3) !important;
+            opacity: 1 !important; cursor: default !important;
+        }
+
+        /* Bloc central regroupant les tests et le clavier */
+        .center-block {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            flex: 1 1 auto;
+            min-height: 0;
+        }
+
+        /* Groupe des boutons/tests du milieu (caméra, écran, son, micro, clic, glissement, zoom) */
+        .middle-tests-group {
+            display: flex; gap: 14px; align-items: center; justify-content: center;
+            flex-wrap: wrap; flex-shrink: 0; margin: 0;
+        }
+        /* Petite case de test générique (clic gauche/droit, glissement, zoom, micro) */
+        .mini-test-box {
+            height: 54px;
+            padding: 0 28px;
+            background: var(--bg-card) !important;
+            border: 1px solid var(--border-light) !important;
+            border-radius: 27px !important;
+            box-shadow: var(--shadow-sm);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 16px; font-weight: 600;
+            color: var(--text-primary) !important;
+            cursor: default; user-select: none;
+            transition: all var(--transition) !important;
+            gap: 0;
+        }
+        /* Style "validé" une fois le test réussi (ex: clic détecté au moins une fois) */
+        .mini-test-box.passed {
+            background: linear-gradient(180deg, #0d3b4a 0%, #0a2d3a 100%) !important;
+            color: var(--cyan-light) !important;
+            border-color: #0d5e70 !important;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 2px 6px rgba(0,0,0,0.4), 0 0 10px rgba(0,198,255,0.3) !important;
+        }
+        /* Style "actif" pendant l'action elle-même (ex: bouton de souris enfoncé) */
+        .mini-test-box.active {
+            background: var(--accent) !important; color: #020810 !important;
+            transform: translateY(2px);
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.5), 0 0 20px rgba(0,198,255,0.7) !important;
+            border-color: var(--accent-glow) !important;
+        }
+
+        /* Élément invisible qui absorbe l'espace vertical restant (technique flexbox de "spacer") */
+        .spacer {
+            flex: 1 1 0px;
+            min-height: 0;
+            pointer-events: none;
+        }
+
+        /* Conteneur du clavier : masqué et réduit à l'échelle 0 tant qu'il n'est pas prêt à être affiché
+           (évite un flash visuel avant le premier calcul d'échelle via JS) */
+        .keyboard-wrapper {
+            display: flex; justify-content: center; align-items: center;
+            width: 100%;
+            height: 100%;
+            max-height: 100%;
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: hidden;
+            visibility: hidden;
+            transform: scale(0.01);
+            transform-origin: center center;
+            pointer-events: none;
+            margin: 0;
+        }
+        .keyboard-wrapper.ready { visibility: visible; }
+
+        /* Plaque de fond du clavier (le "boîtier" visuel) */
+        .keyboard-plate {
+            background: var(--bg-card);
+            padding: 10px;
+            border-radius: var(--radius-lg);
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255,255,255,0.02);
+            display: inline-flex; gap: 6px; flex-shrink: 0;
+        }
+        .main-keyboard, .numpad-keyboard { display: flex; flex-direction: column; gap: 2px; }
+        .row { display: flex; gap: 2px; }
+        .row-0 { margin-bottom: 2px; }
+
+        /* Style de base d'une touche individuelle du clavier virtuel */
+        .key {
+            background: var(--bg-key);
+            color: var(--text-primary);
+            width: 30px; height: 30px;
+            border-radius: var(--radius-sm);
+            border: 1px solid #1a1f2b;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 2px 4px rgba(0,0,0,0.45), 0 0 0 1px rgba(0,0,0,0.3);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 10px; font-weight: 600; font-family: var(--font-mono);
+            transition: all 0.1s ease; cursor: default;
+            position: relative; letter-spacing: 0.03em;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+            pointer-events: auto; flex-shrink: 0;
+        }
+        .key.modifier { background: var(--bg-key); color: var(--text-primary); font-size: 8px; font-weight: 500; }
+        /* Touche déjà appuyée au moins une fois depuis le début du test (validée) */
+        .key.tested {
+            background: linear-gradient(180deg, #0d3b4a 0%, #0a2d3a 100%) !important;
+            color: var(--cyan-light) !important;
+            border-color: #0d5e70 !important;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 2px 6px rgba(0,0,0,0.4), 0 0 10px rgba(0,198,255,0.3) !important;
+        }
+        /* Touche actuellement enfoncée (retour visuel immédiat en temps réel) */
+        .key.active {
+            background: var(--accent) !important; color: #020810 !important;
+            transform: translateY(2px);
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.5), 0 0 20px rgba(0,198,255,0.7) !important;
+            border-color: var(--accent-glow) !important;
+        }
+
+        /* Classes utilitaires de largeur/hauteur pour les touches spéciales (espace, entrée, shift, etc.)
+           - chaque classe "w-xxx" fixe simplement la dimension d'une touche particulière du clavier */
+        .w-f { width: 26px; height: 22px; font-size: 8px; }               /* touches F1-F10 */
+        .w-f-esc { width: 42px; height: 22px; font-size: 8px; }           /* touche Echap */
+        .w-f-prt { width: 42px; height: 22px; font-size: 8px; }           /* touche Impr. écran */
+        .w-num-f { width: 30px; height: 22px; font-size: 8px; }           /* touches * et / du pavé numérique */
+        .w-bksp { width: 64px; }        /* Retour arrière */
+        .w-tab { width: 47px; }         /* Tabulation */
+        .w-backspace-alt { width: 47px; }
+        .w-caps { width: 55px; }        /* Verr. Maj */
+        .w-enter { width: 73px; }       /* Entrée */
+        .w-shift-l { width: 38px; }     /* Shift gauche */
+        .w-shift-r { width: 38px; }     /* Shift droit */
+        .w-home-end { width: 43px; }
+        .w-home-end-small { width: 22px; font-size: 8px; }  /* Origine / Fin, version compacte */
+        .w-ctrl { width: 34px; }        /* Ctrl gauche */
+        .w-ctrl-r { width: 34px; }      /* Ctrl droit */
+        .w-win { width: 30px; }         /* touche Windows/Meta */
+        .w-alt { width: 34px; }         /* Alt gauche */
+        .w-space { width: 184px; }      /* Barre espace */
+        .w-altgr { width: 34px; }       /* Alt Gr */
+        .arrow-container { display: flex; flex-direction: column; gap: 2px; width: 30px; height: 30px; }  /* empile 2 demi-touches (ex: haut/bas) */
+        .key-half { width: 30px !important; height: 13px !important; font-size: 6px !important; border-radius: 3px !important; } /* demi-touche (flèches, pgup/pgdn) */
+
+        /* Nom du modèle affiché sous le clavier */
+        .model-display {
+            margin-top: 0; 
+            margin-bottom: 8px;
+            font-size: 22px;
+            color: #ffffff;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+            flex-shrink: 0;
+            opacity: 1;
+        }
+
+        /* Calque plein écran pour le test d'écran (fond coloré cliquable, cycle de couleurs) */
+        #screen-test {
+            display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; cursor: pointer; z-index: 9999;
+        }
+        /* Bulle d'info temporaire affichée par-dessus le test d'écran (ex: notification de branchement USB) */
+        #screen-test-toast {
+            display: none; position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+            background: rgba(13,17,23,0.97); border: 2px solid var(--accent); padding: 14px 28px;
+            border-radius: 30px; color: #fff; font-size: 16px; font-weight: 600;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.7), 0 0 20px rgba(0,198,255,0.2);
+            z-index: 100000; pointer-events: none; text-align: center;
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        }
+        /* Calque plein écran affiché pendant le test caméra (fond flouté + vidéo centrée) */
+        #camera-test-overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(6,8,15,0.96); z-index: 10000; flex-direction: column;
+            align-items: center; justify-content: center; backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+        /* Flux vidéo de la webcam, mis en miroir horizontal (scaleX(-1)) comme un effet "selfie" */
+        #camera-test-overlay video {
+            width: 80%; max-width: 800px; border-radius: var(--radius-lg);
+            box-shadow: 0 20px 60px rgba(0,0,0,0.8), 0 0 30px rgba(0,198,255,0.15);
+            transform: scaleX(-1); border: 2px solid var(--border-light);
+        }
+        /* Bouton de fermeture du test caméra */
+        .camera-close-btn {
+            background: var(--bg-card); color: var(--accent); border: 1px solid var(--accent-dim);
+            padding: 12px 28px; font-size: 14px; font-weight: 600; border-radius: 30px;
+            cursor: pointer; margin-top: 20px; box-shadow: var(--shadow);
+            transition: all var(--transition), transform var(--transition-fast);
+        }
+        .camera-close-btn:hover { background: var(--accent); color: #020810; box-shadow: var(--shadow-lg), var(--shadow-glow); }
+        .camera-close-btn:active { transform: scale(0.96); }
+
+        /* ===== Media queries : adaptation de la mise en page aux écrans plus petits ===== */
+        @media (max-width: 1200px) {
+            .diag-summary { grid-template-columns: repeat(2, 1fr); }  /* passe à 2 colonnes */
+            .container { padding: 6px 10px 4px; }
+        }
+        @media (max-width: 900px) {
+            /* Réduction générale des tailles (paddings, polices, hauteurs de boutons) pour petits écrans */
+            .diag-summary { gap: 5px; padding: 8px 10px; }
+            .diag-box { padding: 8px 10px; }
+            .diag-box strong { font-size: 12px; }
+            .diag-box > span { font-size: clamp(18px, 5vw, 30px); }
+            .middle-tests-group { gap: 8px; }
+            .mini-test-box, .camera-btn, .screen-btn, .audio-btn { height: 40px !important; padding: 0 16px !important; font-size: 13px !important; }
+            .screenshot-btn, .status-indicator { height: 44px; padding: 0 18px; font-size: 16px; }
+            .model-display { font-size: 16px; }
+
+            /* Bascule en mode colonne sur petit écran pour éviter d'écraser le clavier */
+            .keyboard-container-row {
+                flex-direction: column !important;
+                gap: 10px !important;
+                max-height: none !important;
+            }
+            .keyboard-wrapper {
+                max-height: 30vh !important;
+            }
+            .fullscreen-toggle-btn {
+                height: 40px !important;
+                padding: 0 16px !important;
+                font-size: 13px !important;
+                border-radius: var(--radius-sm) !important;
+            }
+
+            /* Re-déclaration du mode Grand Clavier adaptée aux petits écrans */
+            body.fullscreen-kbd .keyboard-container-row {
+                max-height: 96vh !important;
+                height: 96vh !important;
+            }
+            body.fullscreen-kbd .keyboard-wrapper {
+                max-height: 90vh !important;
+                height: 90vh !important;
+            }
+        }
+    </style>
+</head>
+<body>
+<!-- Bouton de retour spécifique pour le mode Grand Clavier -->
+<button class="exit-fullscreen-btn" id="exitKbdFullscreenBtn">← Quitter le Grand Clavier</button>
+
+<!-- Conteneur principal capturé lors de la prise de "preuve" (screenshot) -->
+<div class="container" id="capture-area">
+    <!-- En-tête : indicateurs date/heure/batterie à gauche, bouton "Enregistrer" au centre -->
+    <div class="header">
+        <div class="status-indicator">
+            <span id="header-date">19/06/2026</span>
+            <span style="color:var(--text-muted);">·</span>
+            <span id="header-time">20:18</span>
+            <span style="color:var(--text-muted);">·</span>
+            <span id="header-battery"><span class="dot bat"></span> 🔋 26%</span>
+        </div>
+        <div class="top-center-group">
+            <button class="screenshot-btn" id="screenshotBtn">Enregistrer</button>
+        </div>
+        <div class="btn-group"></div>
+    </div>
+
+    <!-- Grille de résumé du diagnostic système (remplie/actualisée par diag_data.js et le JS ci-dessous) -->
+    <div class="diag-summary" id="diagSummary" style="display: grid;">
+        <div class="diag-box"><strong>N° Série</strong><span id="lbl-serial">K9N0CX01N820369</span></div>
+        <div class="diag-box"><strong>Batterie</strong><span id="lbl-battery">BAT0 : 62%</span></div>
+        <div class="diag-box"><strong>RAM</strong><span id="lbl-ram">7,6Gi</span></div>
+        <div class="diag-box"><strong>Réseaux WiFi</strong><span id="lbl-wifi">Livebox-9424
+Zookay's Galaxy A20e</span></div>
+        <div class="diag-box">
+            <strong>Disques Secondaires</strong>
+            <!-- Liste des disques secondaires (hors disque système), régénérée dynamiquement en JS -->
+            <div id="disks-container" class="dynamic-container" style="display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 8px 15px;">
+                <span style="font-weight: 700; color: rgb(255, 255, 255); font-size: clamp(14px, 1.8vw, 22px); text-shadow: rgba(0, 0, 0, 0.5) 0px 2px 6px; font-family: var(--font-mono); text-align: right; white-space: nowrap;">/dev/nvme0n1 (476,9G)</span>
+                <button class="wipe-btn" data-disk="/dev/nvme0n1">Effacer</button>
+            </div>
+        </div>
+        <div class="diag-box">
+            <strong>Connexions &amp; Alim</strong>
+            <!-- Liste des ports USB/Type-C/secteur détectés, mise à jour en continu via usb_status.js -->
+            <div id="lbl-usb" class="dynamic-container" style="gap:5px;"><span style="color:#8b949e;font-size:clamp(16px,2vw,24px);">En attente...</span></div>
+        </div>
+    </div>
+
+    <!-- Espace flexible qui pousse le clavier vers le centre de l'écran -->
+    <div class="spacer"></div>
+
+    <div class="center-block">
+        <!-- Groupe des tests interactifs : caméra, écran, son, micro, souris (clic/glissement/zoom) -->
+        <div class="middle-tests-group">
+            <button class="key camera-btn" id="cameraTestBtn">Test Caméra</button>
+            <button class="key screen-btn" id="screenTestBtn">Test Écran</button>
+            <button class="key audio-btn" id="audioTestBtn">Test Son</button>
+            
+            <!-- Widget Microphone Toujours Actif -->
+            <!-- Barre de niveau du micro, activée en continu dès le chargement de la page (voir script en bas) -->
+            <div class="mini-test-box" id="test-mic" style="display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 130px;">
+                <span style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 700; letter-spacing: 0.5px; line-height: 1;">Microphone</span>
+                <div style="width: 100%; height: 6px; background: var(--bg-key); border: 1px solid var(--border); border-radius: 3px; overflow: hidden; position: relative;">
+                    <div id="mic-bar" style="width: 0%; height: 100%; background: var(--green); transition: width 0.05s ease;"></div>
+                </div>
+            </div>
+
+            <!-- Cases de test souris : deviennent "passed" (validées) quand l'action correspondante est détectée -->
+            <div class="mini-test-box" id="test-left-click"><span>Clic Gauche</span></div>
+            <div class="mini-test-box" id="test-right-click"><span>Clic Droit</span></div>
+            <div class="mini-test-box" id="test-drag"><span>Glissement</span></div>
+            <div class="mini-test-box" id="test-zoom"><span>Zoom / Dezoom</span></div>
+        </div>
+
+        <!-- Ligne regroupant le bouton à gauche et le clavier à sa droite -->
+        <div class="keyboard-container-row">
+            <div class="keyboard-wrapper ready" id="keyboardWrapper" style="position: relative;">
+                <!-- Boîte interne pour garder le clavier au centre exact tout en collant le bouton à sa gauche -->
+                <div class="keyboard-scaler-box" style="position: relative; display: inline-flex; align-items: center; justify-content: center;">
+                    <button class="fullscreen-toggle-btn" id="kbdFullscreenBtn" style="position: absolute; right: calc(100% + 15px); top: 0; bottom: 0; margin: auto 0 !important; z-index: 10; white-space: nowrap; pointer-events: auto !important;">Grand Clavier</button>
+
+                    <!-- Plaque du clavier virtuel : chaque "div.key" représente une touche physique,
+                         identifiée par son id = code clavier standard (event.code en JavaScript, ex: "KeyQ", "Digit1", "Space"...) -->
+                    <div class="keyboard-plate" id="keyboardPlate">
+                        <div class="main-keyboard">
+                            <!-- Rangée des touches de fonction (F1-F12) + Echap/Impr.écran/Inser./Suppr. -->
+                            <div class="row row-0">
+                                <div class="key modifier w-f-esc" id="Escape">esc</div>
+                                <div class="key modifier w-f" id="F1">f1</div><div class="key modifier w-f" id="F2">f2</div><div class="key modifier w-f" id="F3">f3</div><div class="key modifier w-f" id="F4">f4</div><div class="key modifier w-f" id="F5">f5</div><div class="key modifier w-f" id="F6">f6</div><div class="key modifier w-f" id="F7">f7</div><div class="key modifier w-f" id="F8">f8</div><div class="key modifier w-f" id="F9">f9</div><div class="key modifier w-f" id="F10">f10</div><div class="key modifier w-f" id="F11">f11</div><div class="key modifier w-f" id="F12">f12</div><div class="key modifier w-f-prt" id="PrintScreen">prt</div><div class="key modifier w-f" id="Insert">ins</div><div class="key modifier w-f" id="Delete">del</div>
+                            </div>
+                            <!-- Rangée des chiffres (disposition AZERTY : ² 1 2 3 ... 0 ) = bksp) -->
+                            <div class="row">
+                                <div class="key" id="Backquote">²</div><div class="key" id="Digit1">1</div><div class="key" id="Digit2">2</div><div class="key" id="Digit3">3</div><div class="key" id="Digit4">4</div><div class="key" id="Digit5">5</div><div class="key" id="Digit6">6</div><div class="key" id="Digit7">7</div><div class="key" id="Digit8">8</div><div class="key" id="Digit9">9</div><div class="key" id="Digit0">0</div><div class="key" id="Minus">)</div><div class="key" id="Equal">=</div><div class="key modifier w-bksp" id="Backspace">bksp</div>
+                            </div>
+                            <!-- Rangée AZERTYUIOP -->
+                            <div class="row">
+                                <div class="key modifier w-tab" id="Tab">tab</div><div class="key" id="KeyQ">A</div><div class="key" id="KeyW">Z</div><div class="key" id="KeyE">E</div><div class="key" id="KeyR">R</div><div class="key" id="KeyT">T</div><div class="key" id="KeyY">Y</div><div class="key" id="KeyU">U</div><div class="key" id="KeyI">I</div><div class="key" id="KeyO">O</div><div class="key" id="KeyP">P</div><div class="key" id="BracketLeft">^</div><div class="key" id="BracketRight">$</div><div class="key modifier w-backspace-alt" id="Backslash">*</div>
+                            </div>
+                            <!-- Rangée QSDFGHJKLM -->
+                            <div class="row">
+                                <div class="key modifier w-caps" id="CapsLock">caps</div><div class="key" id="KeyA">Q</div><div class="key" id="KeyS">S</div><div class="key" id="KeyD">D</div><div class="key" id="KeyF">F</div><div class="key" id="KeyG">G</div><div class="key" id="KeyH">H</div><div class="key" id="KeyJ">J</div><div class="key" id="KeyK">K</div><div class="key" id="KeyL">L</div><div class="key" id="Semicolon">M</div><div class="key" id="Quote">ù</div><div class="key modifier w-enter" id="Enter">enter</div>
+                            </div>
+                            <!-- Rangée WXCVBN + touches de navigation (home/end) -->
+                            <div class="row">
+                                <div class="key modifier w-shift-l" id="ShiftLeft">shift</div><div class="key" id="IntlBackslash">&lt;</div><div class="key" id="KeyZ">W</div><div class="key" id="KeyX">X</div><div class="key" id="KeyC">C</div><div class="key" id="KeyV">V</div><div class="key" id="KeyB">B</div><div class="key" id="KeyN">N</div><div class="key" id="KeyM">,</div><div class="key" id="Comma">;</div><div class="key" id="Period">:</div><div class="key" id="Slash">!</div><div class="key modifier w-shift-r" id="ShiftRight">shift</div><div class="key modifier w-home-end-small" id="Home">home</div><div class="key modifier w-home-end-small" id="End">end</div>
+                            </div>
+                            <!-- Dernière rangée : Ctrl/Win/Alt/Espace/AltGr/Ctrl + flèches directionnelles -->
+                            <div class="row">
+                                <div class="key modifier w-ctrl" id="ControlLeft">ctrl</div><div class="key modifier w-win" id="MetaLeft">win</div><div class="key modifier w-alt" id="AltLeft">alt</div><div class="key w-space" id="Space">espace</div><div class="key modifier w-altgr" id="AltRight">altgr</div><div class="key modifier w-ctrl-r" id="ControlRight">ctrl</div><div class="key modifier" id="ArrowLeft">&lt;</div><div class="arrow-container"><div class="key modifier key-half" id="ArrowUp">▲</div><div class="key modifier key-half" id="ArrowDown">▼</div></div><div class="key modifier" id="ArrowRight">&gt;</div><div class="arrow-container"><div class="key modifier key-half" id="PageUp">pgup</div><div class="key modifier key-half" id="PageDown">pgdn</div></div>
+                            </div>
+                        </div>
+                        <!-- Pavé numérique séparé, à droite du clavier principal -->
+                        <div class="numpad-keyboard">
+                            <div class="row row-0"><div class="key modifier w-num-f" id="NumpadMultiply">*</div><div class="key modifier w-num-f" id="NumpadDivide">/</div></div>
+                            <div class="row"><div class="key modifier" id="NumpadAdd">+</div><div class="key modifier" id="NumpadSubtract">-</div><div class="key modifier" id="NumLock">num</div></div>
+                            <div class="row"><div class="key" id="Numpad7">7</div><div class="key" id="Numpad8">8</div><div class="key" id="Numpad9">9</div></div>
+                            <div class="row"><div class="key" id="Numpad4">4</div><div class="key" id="Numpad5">5</div><div class="key" id="Numpad6">6</div></div>
+                            <div class="row"><div class="key" id="Numpad1">1</div><div class="key" id="Numpad2">2</div><div class="key" id="Numpad3">3</div></div>
+                            <div class="row"><div class="key" id="Numpad0" style="width:30px;">0</div><div class="key" id="NumpadDecimal">.</div><div class="key modifier" id="NumpadEnter">ent</div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Deuxième espace flexible, symétrique au premier -->
+    <div class="spacer"></div>
+    
+    <!-- Nom du modèle de la machine, rempli dynamiquement par le JS à partir de diagData.model -->
+    <div class="model-display" id="lbl-model">Modèle Inconnu</div>
+</div>
+
+<!-- Calque plein écran du test d'écran : cycle de couleurs (blanc/noir/rouge/vert/bleu) au clic -->
+<div id="screen-test" style="display: none; background-color: rgb(0, 0, 255);"><div id="screen-test-toast"></div></div>
+<!-- Calque plein écran du test caméra : affiche le flux vidéo en direct (effet miroir) -->
+<div id="camera-test-overlay" style="display: none;">
+    <video id="webcam-stream" autoplay="autoplay" playsinline=""></video>
+    <button class="camera-close-btn" id="closeCameraBtn">Fermer la Caméra</button>
+</div>
+
+<!-- diag_data.js : généré par diag.sh, contient les infos système statiques (série, modèle, RAM, wifi, disques) -->
+<script src="diag_data.js"></script>
+<!-- Librairie tierce utilisée pour convertir le DOM en image PNG (bouton "Enregistrer") -->
+<script src="html-to-image.min.js"></script>
+<script>
+    // Calcule et applique l'échelle (zoom CSS) du clavier virtuel pour qu'il remplisse au mieux
+    // l'espace disponible sans le déborder, en tenant compte du mode Grand Clavier
+    function updateKeyboardScale() {
+        // Récupère le conteneur (zone disponible) et la plaque du clavier (taille naturelle)
+        const wrapper = document.getElementById('keyboardWrapper');
+        const plate = document.getElementById('keyboardPlate');
+        // Si l'un des deux éléments n'existe pas, on abandonne le calcul
+        if (!wrapper || !plate) return;
+        // Dimensions naturelles (non mises à l'échelle) de la plaque du clavier
+        const naturalW = plate.scrollWidth;
+        const naturalH = plate.scrollHeight;
+        // Dimensions actuellement disponibles dans le conteneur
+        const availW = wrapper.clientWidth;
+        const availH = wrapper.clientHeight;
+        // Si une des dimensions est nulle (pas encore rendu), on abandonne pour éviter une division par zéro
+        if (naturalW === 0 || naturalH === 0 || availW === 0 || availH === 0) return;
+        
+        // Si le mode plein écran est actif, le bouton est décalé et le clavier peut prendre tout l'espace !
+        // On vérifie si le mode Grand Clavier est actif (classe sur le body)
+        const isFullscreen = document.body.classList.contains('fullscreen-kbd');
+        // En mode normal, on réserve de la place à gauche pour le bouton "Grand Clavier" (180px), sinon très peu (30px)
+        const widthOffset = isFullscreen ? 30 : 180;
+        
+        // On calcule le facteur d'échelle maximal qui permet au clavier de tenir en largeur ET en hauteur,
+        // avec une marge de sécurité de 5% (facteur 0.95)
+        const scale = Math.min((availW - widthOffset) / naturalW, availH / naturalH) * 0.95;
+        // On applique la mise à l'échelle via une transformation CSS
+        wrapper.style.transform = `scale(${scale})`;
+        wrapper.style.transformOrigin = 'center center';
+        // On rend le clavier visible maintenant que son échelle est correctement calculée
+        wrapper.style.visibility = 'visible';
+    }
+    // On recalcule l'échelle à chaque redimensionnement de la fenêtre
+    window.addEventListener('resize', updateKeyboardScale);
+    // On recalcule aussi juste après le chargement (à deux moments, pour laisser le temps au rendu de se stabiliser)
+    setTimeout(updateKeyboardScale, 80);
+    setTimeout(updateKeyboardScale, 400);
+
+    // ResizeObserver pour adapter la taille du clavier instantanément si l'espace vertical change (ex: WiFi qui prend 2 lignes)
+    if (typeof ResizeObserver !== 'undefined') {
+        const wrapper = document.getElementById('keyboardWrapper');
+        if (wrapper) {
+            // On observe les changements de taille du conteneur du clavier et on relance le calcul d'échelle à chaque fois
+            new ResizeObserver(updateKeyboardScale).observe(wrapper);
+        }
+    }
+
+    // Ensemble mémorisant les codes des touches actuellement enfoncées
+    const activeKeys = new Set();
+    // Fonction utilitaire : ajoute un retour visuel "enfoncé" (classe active) sur un bouton pendant l'interaction,
+    // que ce soit à la souris ou au toucher
+    function configureButtonFeedback(btn) {
+        btn.addEventListener('mousedown', () => btn.classList.add('active'));
+        btn.addEventListener('mouseup', () => btn.classList.remove('active'));
+        btn.addEventListener('mouseleave', () => btn.classList.remove('active'));
+        btn.addEventListener('touchstart', () => btn.classList.add('active'), { passive: true });
+        btn.addEventListener('touchend', () => btn.classList.remove('active'), { passive: true });
+    }
+
+    // Si les données système générées par diag.sh (diag_data.js) sont disponibles...
+    if (window.diagData) {
+        // On affiche la grille de résumé
+        document.getElementById('diagSummary').style.display = 'grid';
+        // On remplit chaque case avec la donnée correspondante (avec valeur de repli si absente)
+        document.getElementById('lbl-serial').textContent = window.diagData.serial || 'Inconnu';
+        document.getElementById('lbl-battery').textContent = window.diagData.battery || 'N/A';
+        document.getElementById('lbl-ram').textContent = window.diagData.ram || 'N/A';
+        document.getElementById('lbl-wifi').textContent = window.diagData.wifi || 'N/A';
+        
+        // Nom du modèle, nettoyé des espaces superflus
+        const modelStr = (window.diagData.model || '').trim();
+        document.getElementById('lbl-model').textContent = modelStr || 'Modèle Inconnu';
+
+        // Liste des disques secondaires détectés
+        const disksList = window.diagData.disksList || [];
+        const disksContainer = document.getElementById('disks-container');
+        // S'il y a au moins un disque secondaire à afficher...
+        if (disksList.length > 0) {
+            // On vide le contenu par défaut (placeholder codé en dur dans le HTML)
+            disksContainer.innerHTML = '';
+            // On configure la disposition en grille (nom du disque / bouton effacer)
+            disksContainer.style.display = 'grid';
+            disksContainer.style.gridTemplateColumns = 'auto auto';
+            disksContainer.style.justifyContent = 'center';
+            disksContainer.style.alignItems = 'center';
+            disksContainer.style.gap = '8px 15px';
+            
+            // Pour chaque disque, on construit dynamiquement une ligne : libellé + bouton "Effacer"
+            disksList.forEach(disk => {
+                // Création du libellé texte du disque (chemin + taille)
+                const span = document.createElement('span');
+                span.style.fontWeight = '700'; span.style.color = '#fff';
+                span.style.fontSize = 'clamp(14px, 1.8vw, 22px)';
+                span.style.textShadow = '0 2px 6px rgba(0,0,0,0.5)';
+                span.style.fontFamily = 'var(--font-mono)';
+                span.style.textAlign = 'right';
+                span.style.whiteSpace = 'nowrap';
+                span.textContent = `${disk.path} (${disk.size})`;
+                
+                // Création du bouton d'effacement associé à ce disque précis
+                const btn = document.createElement('button');
+                btn.className = 'wipe-btn';
+                btn.setAttribute('data-disk', disk.path);
+                btn.textContent = 'Effacer'; 
+                // Au clic, on appelle la fonction globale wipeDisk avec le chemin de ce disque
+                btn.onclick = () => wipeDisk(disk.path);
+                
+                // On active le retour visuel tactile/souris sur ce bouton
+                configureButtonFeedback(btn);
+                // On insère le libellé puis le bouton dans le conteneur
+                disksContainer.appendChild(span);
+                disksContainer.appendChild(btn);
+            });
+        } else {
+            // Aucun disque secondaire détecté : on affiche simplement "Aucun"
+            disksContainer.style.display = 'flex';
+            disksContainer.innerHTML = '<span style="color:#8b949e;font-size:clamp(18px,2.2vw,28px);">Aucun</span>';
+        }
+    }
+
+    // Fonction globale déclenchant la demande d'effacement d'un disque depuis l'interface
+    window.wipeDisk = function(diskPath) {
+        // Confirmation obligatoire avant une action destructrice et irréversible
+        if (confirm(`⚠️ ATTENTION : Voulez-vous vraiment EFFACER définitivement ${diskPath} ?\nCette action est irréversible.`)) {
+            // On crée un petit fichier texte contenant le chemin du disque à effacer
+            const blob = new Blob([diskPath], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            // On force le téléchargement de ce fichier sous le nom "erase_trigger.txt"
+            // (déposé dans le dossier Téléchargements, où le script bash le surveille et le traite)
+            link.href = url; link.download = 'erase_trigger.txt';
+            document.body.appendChild(link); link.click(); document.body.removeChild(link);
+            // On libère la mémoire associée à l'URL temporaire
+            URL.revokeObjectURL(url);
+            // On désactive tous les boutons "Effacer" pendant que la demande est traitée par le script bash,
+            // et on indique "Attente..." sur celui qui vient d'être cliqué
+            document.querySelectorAll('.wipe-btn').forEach(btn => {
+                btn.disabled = true; btn.style.opacity = '0.5'; btn.style.cursor = 'not-allowed';
+                if (btn.getAttribute('data-disk') === diskPath) btn.textContent = 'Attente...';
+            });
+        }
+    };
+
+    // Horodatage du dernier statut d'effacement traité, pour ne réagir qu'aux nouveaux événements
+    let lastEraseTime = 0;
+    // Interroge périodiquement le fichier erase_status.js (généré par le script bash) pour suivre l'effacement en cours
+    function pollEraseStatus() {
+        // On supprime l'ancienne balise <script> de sondage pour forcer le rechargement du fichier (contourne le cache navigateur)
+        const oldScript = document.getElementById('erase-script');
+        if (oldScript) oldScript.remove();
+        // On crée une nouvelle balise <script> pointant vers erase_status.js, avec un paramètre anti-cache (timestamp)
+        const script = document.createElement('script');
+        script.id = 'erase-script'; script.src = 'erase_status.js?t=' + Date.now();
+        // Une fois le script chargé, il a défini window.eraseStatus : on regarde s'il y a du nouveau
+        script.onload = function() {
+            if (window.eraseStatus && window.eraseStatus.time > lastEraseTime) {
+                // On mémorise ce nouvel horodatage pour ne pas retraiter le même événement
+                lastEraseTime = window.eraseStatus.time;
+                // On retrouve le bouton "Effacer" correspondant au disque concerné
+                const targetBtn = document.querySelector(`.wipe-btn[data-disk="${window.eraseStatus.disk}"]`);
+                if (window.eraseStatus.action === 'success') {
+                    // Effacement réussi : on marque le bouton comme "Effacé" et on le désactive définitivement
+                    if (targetBtn) { 
+                        targetBtn.textContent = 'Effacé'; 
+                        targetBtn.classList.add('tested'); 
+                        targetBtn.disabled = true; 
+                        targetBtn.style.cursor = 'default'; 
+                    }
+                    // On réactive les autres boutons "Effacer" qui n'ont pas encore été utilisés
+                    document.querySelectorAll('.wipe-btn').forEach(btn => { if (!btn.classList.contains('tested')) { btn.disabled = false; btn.style.opacity = '1'; btn.style.cursor = 'pointer'; btn.textContent = 'Effacer'; } });
+                } else if (window.eraseStatus.action === 'error') {
+                    // Erreur (ex: disque non autorisé) : on prévient l'utilisateur et on réactive les boutons
+                    alert(`Erreur d'effacement : ${window.eraseStatus.message}`);
+                    document.querySelectorAll('.wipe-btn').forEach(btn => { if (!btn.classList.contains('tested')) { btn.disabled = false; btn.style.opacity = '1'; btn.style.cursor = 'pointer'; btn.textContent = 'Effacer'; } });
+                } else if (window.eraseStatus.action === 'erasing') {
+                    // Effacement en cours : on affiche un état intermédiaire sur le bouton concerné
+                    if (targetBtn) { targetBtn.textContent = 'Effacement...'; targetBtn.disabled = true; targetBtn.style.opacity = '0.7'; }
+                }
+            }
+        };
+        script.onerror = function() {};
+        document.body.appendChild(script);
+    }
+    // On sonde le statut d'effacement toutes les 500ms
+    setInterval(pollEraseStatus, 500);
+
+    // Identifiant du dernier événement USB traité (-1 = aucun événement encore vu)
+    let lastUsbId = -1;
+    const usbLbl = document.getElementById('lbl-usb');
+    
+    // Met à jour l'affichage de la liste des ports USB/Type-C/alimentation détectés
+    function updateUsbUI(events) {
+        // Aucun événement : on affiche le message d'attente par défaut
+        if (!events || events.length === 0) {
+            usbLbl.innerHTML = '<span style="color:#8b949e;font-size:clamp(16px,2vw,24px);">En attente...</span>';
+            return;
+        }
+        // On trie les événements du plus récent au plus ancien (id décroissant)
+        const sortedEvents = [...events].sort((a,b) => b.id - a.id);
+        // On ne garde que les 6 plus récents pour l'affichage
+        const displayList = sortedEvents.slice(0, 6);
+        // Pour chaque événement, on construit un libellé lisible selon son type
+        const htmlLines = displayList.map(event => {
+            let displayName = '';
+            
+            if (event.type.includes('Alim')) {
+                // Événement d'alimentation secteur, éventuellement via un port USB-C spécifique
+                if (event.type.includes('USB-C')) {
+                    let pNum = event.port.replace(/[^0-9]/g, '');
+                    if (event.port.toLowerCase().startsWith('port')) {
+                        displayName = `Alim C${pNum}`;
+                    } else {
+                        displayName = 'Alim C';
+                    }
+                } else {
+                    displayName = 'Alim';
+                }
+            } else if (event.type.includes('Type-C')) {
+                // Événement de branchement sur un port USB Type-C
+                let pNum = event.port.replace(/[^0-9]/g, '');
+                if (event.port.toLowerCase().startsWith('port')) {
+                    displayName = `C${pNum}`;
+                } else {
+                    displayName = 'C';
+                }
+            } else {
+                // Événement USB classique : on affiche directement le nom du port
+                displayName = event.port;
+            }
+
+            return `<div class="usb-item"><span style="color:#00c6ff;font-weight:700;">Port ${displayName}</span></div>`;
+        });
+        // On injecte la liste construite dans le conteneur
+        usbLbl.innerHTML = htmlLines.join('');
+    }
+    
+    // Interroge périodiquement le fichier usb_status.js (généré par le script bash) pour détecter les nouveaux branchements
+    function pollUsbStatus() {
+        // On force le rechargement du script (anti-cache) comme pour les autres sondages
+        const oldScript = document.getElementById('usb-script'); if (oldScript) oldScript.remove();
+        const script = document.createElement('script'); script.id = 'usb-script'; script.src = 'usb_status.js?t=' + Date.now();
+        script.onload = function() {
+            if (window.usbEvents && window.usbEvents.length > 0) {
+                // On calcule l'id maximal parmi les événements reçus
+                let maxId = 0; window.usbEvents.forEach(evt => { if (evt.id > maxId) maxId = evt.id; });
+                // S'il y a au moins un événement plus récent que le dernier traité...
+                if (maxId > lastUsbId) {
+                    // On détecte s'il s'agit du tout premier chargement (pas de notification à afficher dans ce cas)
+                    const isFirstLoad = (lastUsbId === -1);
+                    const screenTestDiv = document.getElementById('screen-test');
+                    const toast = document.getElementById('screen-test-toast');
+                    window.usbEvents.forEach(evt => {
+                        // Pour chaque événement réellement nouveau (hors premier chargement)...
+                        if (evt.id > lastUsbId && !isFirstLoad) {
+                            // ...si le test d'écran est actuellement affiché, on montre une notification temporaire par-dessus
+                            if (document.fullscreenElement === screenTestDiv || screenTestDiv.style.display === 'block') {
+                                toast.innerHTML = `<span style="color:#00c6ff;">[+] Connecté :</span> ${evt.type} (${evt.port})`;
+                                toast.style.display = 'block'; clearTimeout(window.toastTimeout);
+                                // La notification disparaît automatiquement après 3 secondes
+                                window.toastTimeout = setTimeout(() => { toast.style.display = 'none'; }, 3000);
+                            }
+                        }
+                    });
+                    // On met à jour l'id du dernier événement traité et on rafraîchit l'affichage complet de la liste
+                    lastUsbId = maxId; updateUsbUI(window.usbEvents);
+                }
+            } else { 
+                // Aucun événement disponible : on affiche l'état "En attente..."
+                updateUsbUI([]); 
+            }
+        };
+        script.onerror = function() {};
+        document.body.appendChild(script);
+    }
+    // Premier rendu immédiat (liste vide), puis sondage toutes les 500ms
+    updateUsbUI([]); setInterval(pollUsbStatus, 500);
+
+    // Horodatage du dernier événement F11 traité
+    let lastF11Time = 0;
+    // Interroge périodiquement le fichier f11_status.js pour savoir si la touche F11 a été pressée
+    // (utile car en mode kiosque/plein écran, le navigateur peut intercepter F11 avant le JS de la page ;
+    // le script bash la détecte donc au niveau système via libinput et la relaie ici)
+    function pollF11Status() {
+        const oldScript = document.getElementById('f11-script'); if (oldScript) oldScript.remove();
+        const script = document.createElement('script'); script.id = 'f11-script'; script.src = 'f11_status.js?t=' + Date.now();
+        script.onload = function() {
+            if (window.f11Event && window.f11Event.time > lastF11Time) {
+                // Nouvel appui sur F11 détecté : on met à jour l'horodatage mémorisé
+                lastF11Time = window.f11Event.time;
+                // On applique un effet visuel sur la touche F11 du clavier virtuel, comme si elle avait été
+                // pressée normalement (car l'appui F11 réel n'est pas forcément capté par les événements JS keydown)
+                const keyEl = document.getElementById('F11');
+                if (keyEl) { keyEl.classList.add('active'); keyEl.classList.add('tested'); setTimeout(() => keyEl.classList.remove('active'), 200); }
+            }
+        };
+        script.onerror = function() {};
+        document.body.appendChild(script);
+    }
+    // Sondage toutes les 300ms (plus fréquent, car il s'agit d'un retour visuel de frappe)
+    setInterval(pollF11Status, 300);
+
+    // Écoute globale des touches enfoncées sur le clavier réel de la machine
+    window.addEventListener('keydown', function(event) {
+        // On empêche le comportement par défaut du navigateur (ex: F5 qui rafraîchit la page, F11 plein écran, etc.)
+        event.preventDefault(); const code = event.code; activeKeys.add(code);
+        // On retrouve la touche correspondante sur le clavier virtuel via son id (= event.code) et on l'illumine
+        const keyEl = document.getElementById(code); if (keyEl) { keyEl.classList.add('active'); keyEl.classList.add('tested'); }
+    });
+    // Écoute globale du relâchement des touches : on retire uniquement l'effet "actif" (le "testé" reste acquis)
+    window.addEventListener('keyup', function(event) {
+        event.preventDefault(); const code = event.code; activeKeys.delete(code);
+        const keyEl = document.getElementById(code); if (keyEl) keyEl.classList.remove('active');
+    });
+    // Si la fenêtre perd le focus (ex: alt-tab), on réinitialise tous les états "actif" en cours
+    // pour éviter qu'une touche reste affichée comme enfoncée indéfiniment
+    window.addEventListener('blur', function() { 
+        activeKeys.clear(); 
+        document.querySelectorAll('.key').forEach(k => k.classList.remove('active')); 
+        document.querySelectorAll('.mini-test-box').forEach(b => b.classList.remove('active'));
+    });
+
+    // ---- Test d'écran : cycle de couleurs plein écran ----
+    // Séquence de couleurs affichées successivement lors du test d'écran
+    const colors = ['#ffffff','#000000','#ff0000','#00ff00','#0000ff']; let colorIndex = 0;
+    const screenTestDiv = document.getElementById('screen-test');
+    const screenTestBtn = document.getElementById('screenTestBtn');
+    // Au clic sur "Test Écran" : on marque le bouton comme testé, on affiche le calque plein écran
+    // et on passe en mode plein écran natif du navigateur si possible
+    screenTestBtn.addEventListener('click', function() {
+        screenTestBtn.classList.add('tested'); screenTestDiv.style.display = 'block';
+        if (screenTestDiv.requestFullscreen) screenTestDiv.requestFullscreen().catch(()=>{});
+        colorIndex = 0; screenTestDiv.style.backgroundColor = colors[colorIndex];
+    });
+    // Chaque clic sur le calque fait passer à la couleur suivante ; après la dernière couleur, on quitte le test
+    screenTestDiv.addEventListener('click', function() {
+        colorIndex++;
+        if (colorIndex < colors.length) { screenTestDiv.style.backgroundColor = colors[colorIndex]; }
+        else { if (document.exitFullscreen) document.exitFullscreen().catch(()=>{}); screenTestDiv.style.display = 'none'; }
+    });
+    // Si l'utilisateur quitte le plein écran par un autre moyen (ex: touche Echap du système), on masque aussi le calque
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) screenTestDiv.style.display = 'none'; });
+
+    // ==== NOUVEAU BOUTON TEST SON ====
+    // Au clic sur "Test Son", on déclenche côté bash un test audio (speaker-test) en déposant un fichier déclencheur,
+    // exactement comme pour l'effacement disque (mécanisme de communication JS -> bash via téléchargement de fichier)
+    const audioTestBtn = document.getElementById('audioTestBtn');
+    audioTestBtn.addEventListener('click', function() {
+        audioTestBtn.classList.add('tested');
+        const blob = new Blob(['play'], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url; link.download = 'audio_trigger.txt';
+        document.body.appendChild(link); link.click(); document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    });
+
+    // ---- Test caméra ----
+    let cameraStream = null;  // référence au flux vidéo actif, pour pouvoir l'arrêter proprement
+    const cameraTestOverlay = document.getElementById('camera-test-overlay');
+    const webcamStreamVideo = document.getElementById('webcam-stream');
+    const cameraTestBtn = document.getElementById('cameraTestBtn');
+    const closeCameraBtn = document.getElementById('closeCameraBtn');
+    // Au clic sur "Test Caméra" : on demande l'accès à la webcam via l'API navigateur, puis on affiche le flux
+    cameraTestBtn.addEventListener('click', async function() {
+        cameraTestBtn.classList.add('tested');
+        try {
+            cameraStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+            webcamStreamVideo.srcObject = cameraStream; cameraTestOverlay.style.display = 'flex';
+        } catch (err) { alert("Impossible d'accéder à la caméra : " + err.message); }
+    });
+    // Arrête proprement toutes les pistes vidéo actives et masque le calque caméra
+    function stopCamera() { if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; } webcamStreamVideo.srcObject = null; cameraTestOverlay.style.display = 'none'; }
+    closeCameraBtn.addEventListener('click', stopCamera);
+    // On active le retour visuel tactile/souris sur ces 3 boutons de test
+    configureButtonFeedback(cameraTestBtn); configureButtonFeedback(screenTestBtn); configureButtonFeedback(audioTestBtn);
+
+    // Initialisation et logique du bouton Grand Clavier
+    // Au clic, on bascule la classe "fullscreen-kbd" sur le body, ce qui déclenche les règles CSS associées
+    const kbdFullscreenBtn = document.getElementById('kbdFullscreenBtn');
+    kbdFullscreenBtn.addEventListener('click', function() {
+        document.body.classList.toggle('fullscreen-kbd');
+        const isFullscreen = document.body.classList.contains('fullscreen-kbd');
+        if (isFullscreen) {
+            // On passe le libellé du bouton en mode "réduire" et on active son style visuel actif
+            kbdFullscreenBtn.innerHTML = 'Réduire Clavier';
+            kbdFullscreenBtn.classList.add('active-mode');
+        } else {
+            // Retour au mode normal
+            kbdFullscreenBtn.innerHTML = 'Grand Clavier';
+            kbdFullscreenBtn.classList.remove('active-mode');
+        }
+        // On recalcule l'échelle du clavier à plusieurs reprises pour couvrir la transition CSS en cours
+        updateKeyboardScale();
+        setTimeout(updateKeyboardScale, 50);
+        setTimeout(updateKeyboardScale, 150);
+    });
+    configureButtonFeedback(kbdFullscreenBtn);
+
+    // Logique du bouton de retour dédié pour le mode Grand Clavier
+    // (bouton rouge fixe en haut à gauche, visible uniquement en mode Grand Clavier)
+    const exitKbdFullscreenBtn = document.getElementById('exitKbdFullscreenBtn');
+    if (exitKbdFullscreenBtn) {
+        exitKbdFullscreenBtn.addEventListener('click', function() {
+            // On quitte directement le mode Grand Clavier et on resynchronise le bouton principal
+            document.body.classList.remove('fullscreen-kbd');
+            kbdFullscreenBtn.innerHTML = 'Grand Clavier';
+            kbdFullscreenBtn.classList.remove('active-mode');
+            updateKeyboardScale();
+            setTimeout(updateKeyboardScale, 50);
+            setTimeout(updateKeyboardScale, 150);
+        });
+        configureButtonFeedback(exitKbdFullscreenBtn);
+    }
+
+    // Met à jour l'affichage de la date et de l'heure dans l'en-tête, au format français
+    function updateHeaderStats() {
+        const now = new Date();
+        document.getElementById('header-date').textContent = now.toLocaleDateString('fr-FR', { day:'2-digit', month:'2-digit', year:'numeric' });
+        document.getElementById('header-time').textContent = now.toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' });
+    }
+    // Rafraîchissement toutes les secondes, plus un premier appel immédiat pour éviter d'attendre 1s au chargement
+    setInterval(updateHeaderStats, 1000); updateHeaderStats();
+
+    // Interroge périodiquement battery_status.js (généré en continu par le script bash) pour afficher
+    // le niveau de batterie et l'état de charge en temps réel dans l'en-tête
+    function pollLiveBattery() {
+        const oldScript = document.getElementById('battery-script'); if (oldScript) oldScript.remove();
+        const script = document.createElement('script'); script.id = 'battery-script'; script.src = 'battery_status.js?t=' + Date.now();
+        script.onload = function() {
+            if (window.batteryLive) {
+                const current = window.batteryLive.current || 'N/A';
+                const status = window.batteryLive.status || 'Discharging';
+                const acOnline = window.batteryLive.acOnline;
+                
+                const st = String(status).toLowerCase();
+                let isPlugged = false;
+                
+                // On détermine si la machine est branchée au secteur, en croisant plusieurs indices
+                // (indicateur "online" du système ET/OU statut texte de la batterie)
+                if (acOnline == 1 || acOnline === '1' || acOnline === true || acOnline === 'true') {
+                    isPlugged = true;
+                }
+                if (st.includes('charging') && !st.includes('discharging') && !st.includes('not')) {
+                    isPlugged = true;
+                }
+                if (st.includes('discharging')) {
+                    isPlugged = false;
+                }
+
+                const batteryEl = document.getElementById('header-battery');
+                if (batteryEl) {
+                    // Icône et couleur de la pastille par défaut (sur batterie, niveau correct)
+                    let dotClass = 'dot bat', icon = '🔋';
+                    
+                    if (isPlugged) { 
+                        // Branché au secteur : icône éclair, pastille bleue
+                        icon = '⚡'; 
+                        dotClass = 'dot ac';
+                    } else if (current !== 'N/A' && parseInt(current) <= 20) {
+                        // Sur batterie et niveau bas (≤20%) : pastille ambre d'avertissement
+                        dotClass = 'dot amber';
+                    }
+                    
+                    // Mise à jour du contenu affiché dans l'en-tête (pastille + icône + pourcentage)
+                    batteryEl.innerHTML = `<span class="${dotClass}"></span> ${icon} ${current === 'N/A' ? 'N/A' : current+'%'}`;
+                }
+            }
+        };
+        script.onerror = function() {};
+        document.body.appendChild(script);
+    }
+    // Sondage de la batterie toutes les 2 secondes, plus un appel immédiat
+    setInterval(pollLiveBattery, 2000); pollLiveBattery();
+
+    // ---- Test de clic gauche/droit de la souris ----
+    // À l'enfoncement d'un bouton de souris, on active visuellement la case de test correspondante
+    // et on la marque définitivement comme "passed" (validée)
+    window.addEventListener('mousedown', function(e) {
+        if (e.button === 0) {           // bouton gauche
+            const btn = document.getElementById('test-left-click');
+            if (btn) {
+                btn.classList.add('active');
+                btn.classList.add('passed');
+            }
+        } else if (e.button === 2) {    // bouton droit
+            const btn = document.getElementById('test-right-click');
+            if (btn) {
+                btn.classList.add('active');
+                btn.classList.add('passed');
+            }
+        }
+    });
+
+    // Au relâchement du bouton de souris, on retire uniquement l'effet visuel "actif" (le "passed" reste acquis)
+    window.addEventListener('mouseup', function(e) {
+        if (e.button === 0) {
+            const btn = document.getElementById('test-left-click');
+            if (btn) btn.classList.remove('active');
+        } else if (e.button === 2) {
+            const btn = document.getElementById('test-right-click');
+            if (btn) btn.classList.remove('active');
+        }
+    });
+
+    // On empêche l'ouverture du menu contextuel natif (clic droit), pour ne pas perturber le test/l'interface kiosque
+    window.addEventListener('contextmenu', e => { e.preventDefault(); });
+
+    // ---- Test de glissement (drag) et de zoom (molette Ctrl / pincement tactile) ----
+    let isMouseActive = false, dragStartX = 0, dragStartY = 0; const dragThreshold = 30; // distance minimale (px) pour valider un glissement
+    // Démarre le suivi d'un déplacement à partir d'un point de départ donné
+    function startDragTracking(x,y) { isMouseActive = true; dragStartX = x; dragStartY = y; }
+    // Vérifie si la distance parcourue depuis le point de départ dépasse le seuil ; si oui, valide le test de glissement
+    function checkDragMovement(x,y) { if (!isMouseActive) return; if (Math.hypot(x-dragStartX, y-dragStartY) > dragThreshold) { document.getElementById('test-drag').classList.add('passed'); isMouseActive = false; } }
+    // Arrête le suivi du glissement en cours
+    function stopDragTracking() { isMouseActive = false; }
+    // Liaison des événements souris pour le suivi du glissement
+    window.addEventListener('mousedown', e => { if (e.button === 0) startDragTracking(e.clientX, e.clientY); });
+    window.addEventListener('mousemove', e => checkDragMovement(e.clientX, e.clientY));
+    window.addEventListener('mouseup', stopDragTracking);
+    // Liaison des événements tactiles équivalents (un seul doigt = glissement)
+    window.addEventListener('touchstart', e => { if (e.touches.length === 1) startDragTracking(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+    window.addEventListener('touchmove', e => { if (e.touches.length === 1) checkDragMovement(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+    window.addEventListener('touchend', stopDragTracking);
+
+    // Zoom via la molette + Ctrl (comportement standard de zoom navigateur) : on empêche le zoom réel du navigateur
+    // et on valide simplement le test de zoom
+    window.addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); document.getElementById('test-zoom').classList.add('passed'); } }, { passive: false });
+    // Distance initiale entre deux doigts, pour détecter un geste de pincement (zoom tactile)
+    let touchZoomStartDist = 0;
+    window.addEventListener('touchstart', e => { if (e.touches.length === 2) touchZoomStartDist = Math.hypot(e.touches[0].clientX-e.touches[1].clientX, e.touches[0].clientY-e.touches[1].clientY); }, { passive: true });
+    // Si la distance entre les deux doigts varie de plus de 15px par rapport au départ, on valide le test de zoom
+    window.addEventListener('touchmove', e => { if (e.touches.length === 2 && touchZoomStartDist > 0) { const d = Math.hypot(e.touches[0].clientX-e.touches[1].clientX, e.touches[0].clientY-e.touches[1].clientY); if (Math.abs(d-touchZoomStartDist) > 15) document.getElementById('test-zoom').classList.add('passed'); } }, { passive: true });
+
+    // ---- Bouton "Enregistrer" : capture toute la page en image PNG (preuve du diagnostic) ----
+    document.getElementById('screenshotBtn').addEventListener('click', function() {
+        const btn = document.getElementById('screenshotBtn');
+        // Récupération et nettoyage du numéro de série pour construire un nom de fichier sûr
+        const serialRaw = (window.diagData && window.diagData.serial) ? window.diagData.serial : 'Inconnu';
+        const serial = serialRaw.replace(/[^a-zA-Z0-9_-]/g, '').substring(0,50) || 'Inconnu';
+        
+        // On désactive le bouton et on affiche un état "en cours" pendant la capture
+        btn.disabled = true;
+        btn.innerText = '⏳ Capture...';
+
+        // Si la librairie externe html-to-image n'a pas pu être chargée (fichier manquant/corrompu), on prévient l'utilisateur
+        if (typeof htmlToImage === 'undefined') {
+            alert("Erreur : Le fichier 'html-to-image.min.js' est introuvable sur la clé USB. Placez-le à côté de diag.html !");
+            btn.innerText = '❌ Fichier JS manquant';
+            setTimeout(() => { btn.innerText = 'Enregistrer'; btn.disabled = false; }, 4000);
+            return;
+        }
+
+        // Conversion de tout le corps de la page en image PNG (résolution doublée pour la netteté),
+        // en excluant les éléments qui ne doivent pas apparaître sur la capture (calques de test, boutons)
+        htmlToImage.toPng(document.body, { 
+            pixelRatio: 2, 
+            backgroundColor: '#06080f',
+            filter: (node) => {
+                return node.id !== 'camera-test-overlay' && 
+                       node.id !== 'screen-test' && 
+                       node.id !== 'screenshotBtn' &&
+                       node.id !== 'kbdFullscreenBtn' &&
+                       node.id !== 'exitKbdFullscreenBtn';
+            }
+        })
+        .then(dataUrl => {
+            // La capture réussit : on déclenche le téléchargement du fichier PNG nommé "preuve_<série>.png"
+            // (déposé dans le dossier Téléchargements, où le script bash le récupère pour le sauvegarder définitivement)
+            const a = document.createElement('a'); a.href = dataUrl; a.download = 'preuve_' + serial + '.png';
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+            btn.innerText = '✅ Enregistré...'; 
+            setTimeout(() => { btn.innerText = 'Enregistrer'; btn.disabled = false; }, 2000);
+        })
+        .catch(err => { 
+            // En cas d'échec de la capture, on affiche l'erreur et on réactive le bouton
+            console.error(err); 
+            alert("Erreur capture : " + err.message);
+            btn.innerText = '❌ Erreur'; 
+            setTimeout(() => { btn.innerText = 'Enregistrer'; btn.disabled = false; }, 2000); 
+        });
+    });
+
+    // --- LOGIQUE TEST MICROPHONE (Toujours Actif - Libellé en Blanc) ---
+    // Démarre automatiquement l'analyse du niveau sonore du microphone dès le chargement de la page
+    // (pas besoin de cliquer sur un bouton, contrairement aux autres tests)
+    async function startMicrophoneTest() {
+        const micLabel = document.querySelector('#test-mic span');
+        // Si l'API microphone n'est pas disponible dans ce navigateur, on l'indique et on arrête là
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            if (micLabel) micLabel.textContent = "Mic non supporté";
+            return;
+        }
+        try {
+            // Demande d'accès au micro
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            // Mise en place d'une chaîne d'analyse audio (Web Audio API) pour mesurer le volume en temps réel
+            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const analyser = audioContext.createAnalyser();
+            const source = audioContext.createMediaStreamSource(stream);
+            source.connect(analyser);
+            analyser.fftSize = 256;
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            const micBar = document.getElementById('mic-bar');
+
+            // Boucle d'animation qui met à jour la barre de niveau du micro à chaque frame
+            function updateVolume() {
+                // On récupère les données de fréquence actuelles du micro
+                analyser.getByteFrequencyData(dataArray);
+                let sum = 0;
+                for (let i = 0; i < bufferLength; i++) {
+                    sum += dataArray[i];
+                }
+                // Moyenne du niveau sonore sur l'ensemble du spectre analysé
+                let average = sum / bufferLength;
+                // Conversion en pourcentage (borné à 100%), avec un facteur d'échelle empirique (80)
+                let percentage = Math.min(100, Math.round((average / 80) * 100));
+                
+                if (micBar) {
+                    // Largeur de la barre proportionnelle au niveau sonore
+                    micBar.style.width = percentage + '%';
+                    // Couleur de la barre selon le niveau : vert (calme), bleu (moyen), rouge (fort/saturé)
+                    if (percentage > 70) {
+                        micBar.style.background = 'var(--red)';
+                    } else if (percentage > 40) {
+                        micBar.style.background = 'var(--accent)';
+                    } else {
+                        micBar.style.background = 'var(--green)';
+                    }
+                }
+                // On planifie la prochaine mise à jour au prochain rafraîchissement d'écran (boucle continue)
+                requestAnimationFrame(updateVolume);
+            }
+            updateVolume();
+        } catch (err) {
+            // Accès refusé ou micro absent : on l'indique dans le libellé
+            console.error("Erreur micro:", err);
+            if (micLabel) micLabel.textContent = "Mic: Non autorisé/Inexistant";
+        }
+    }
+    // Lancement immédiat du test micro au chargement de la page
+    startMicrophoneTest();
+</script>
+
+</body></html>
