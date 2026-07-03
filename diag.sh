@@ -3,6 +3,8 @@
 # Détermination du chemin absolu du script pour éviter les conflits de répertoire courant
 # On récupère le dossier contenant le script, quel que soit l'endroit d'où il est lancé
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CURRENT_PORT=""
+PORT_ID=0
 
 # Détermination du mode d'appel
 # EUID = 0 signifie qu'on est déjà root
@@ -427,22 +429,15 @@ WATCHER_PID=$!
 
   # Fonction appelée à chaque nouvelle détection (USB, Type-C, ou alimentation) pour enregistrer l'événement
   trigger_new_port() {
-    # Horodatage actuel en millisecondes
     CURRENT_TIME=$(date +%s%3N)
-    # Écart de temps depuis le dernier déclenchement
     TIME_DIFF=$((CURRENT_TIME - LAST_TRIGGER_TIME))
-
-    # On ne déclenche que si c'est le premier événement, ou si au moins 1500ms se sont écoulées
-    # (anti-rebond pour éviter de compter plusieurs fois le même branchement)
     if [ $LAST_TRIGGER_TIME -eq 0 ] || [ $TIME_DIFF -ge 1500 ]; then
-      # On ajoute une ligne au journal des événements USB : type|port|heure|id
-      echo "USB|$PORT_INDEX|$(date +%H:%M:%S)|$PORT_INDEX" >>"/tmp/usb_events.log"
-      # On régénère immédiatement le fichier JS correspondant pour que la page web soit à jour
+      echo "USB|$CURRENT_PORT|$(date +%H:%M:%S)|$PORT_ID" >>"/tmp/usb_events.log"
+      echo "USB|$CURRENT_PORT|$(date +%H:%M:%S)|$PORT_ID"
+
       generate_usb_js
-      # On incrémente le compteur de ports détectés
-      PORT_INDEX=$((PORT_INDEX + 1))
-      # On met à jour l'horodatage du dernier déclenchement
       LAST_TRIGGER_TIME=$CURRENT_TIME
+      PORT_ID=$((PORT_ID + 1))
     fi
   }
 
@@ -455,8 +450,9 @@ WATCHER_PID=$!
       name=$(basename "$dev")
       if [[ "$name" != *":"* ]] && [[ "$name" != usb[0-9]* ]]; then
         CURRENT_USB["$name"]=1
-        # Si ce périphérique n'était pas connu avant, c'est un nouveau branchement
+
         if [ -z "${KNOWN_USB["$name"]}" ]; then
+          CURRENT_PORT="$name"
           trigger_new_port
           KNOWN_USB["$name"]=1
         fi
@@ -466,6 +462,7 @@ WATCHER_PID=$!
     for name in "${!KNOWN_USB[@]}"; do
       if [ -z "${CURRENT_USB["$name"]}" ]; then
         unset KNOWN_USB["$name"]
+        CURRENT_PORT=""
       fi
     done
 
@@ -474,12 +471,15 @@ WATCHER_PID=$!
     if [ -d "/sys/class/typec" ]; then
       for partner in /sys/class/typec/*partner* /sys/class/typec/*/*partner*; do
         [ -e "$partner" ] || continue
-        name=$(basename "$partner")
-        CURRENT_TYPEC["$name"]=1
-        # Nouveau partenaire Type-C détecté = nouveau branchement
-        if [ -z "${KNOWN_TYPEC["$name"]}" ]; then
+
+        port=$(basename "$(dirname "$partner")")
+
+        CURRENT_TYPEC["$port"]=1
+
+        if [ -z "${KNOWN_TYPEC["$port"]}" ]; then
+          CURRENT_PORT="$port"
           trigger_new_port
-          KNOWN_TYPEC["$name"]=1
+          KNOWN_TYPEC["$port"]=1
         fi
       done
     fi
@@ -487,6 +487,7 @@ WATCHER_PID=$!
     for name in "${!KNOWN_TYPEC[@]}"; do
       if [ -z "${CURRENT_TYPEC["$name"]}" ]; then
         unset KNOWN_TYPEC["$name"]
+        CURRENT_PORT=""
       fi
     done
 
