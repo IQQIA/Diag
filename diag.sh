@@ -94,7 +94,7 @@ BATTERY=$(for f in charge energy; do
   paste /sys/class/power_supply/BAT*/${f}_full /sys/class/power_supply/BAT*/${f}_full_design 2>/dev/null
 done | awk 'NF{print "BAT0 : "int($1/$2*100)"%"; exit}') # on calcule le pourcentage et on s'arrête au premier résultat valide
 # Liste des 3 premiers réseaux Wi-Fi visibles, dédupliqués et triés, sans les lignes vides
-WIFI=$(nmcli -t -f ssid device wifi list | grep -v '^$' | sort -u | head -3)
+WIFI=$(nmcli -t -f ssid device wifi list | grep -v '^$' | sort -u | head -1)
 # Quantité de RAM totale, affichée de façon lisible (ex: "16G")
 RAM=$(free -h | awk '/^Mem:/ {print $2}')
 
